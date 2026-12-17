@@ -109,6 +109,10 @@ obat = run_query(
 st.divider()
 ui.section(f"Detail rujukan #{d['id']}", d["status"])
 ui.stepper(list(ALUR.keys()), d["status"])
+if d.get("pdf_surat"):
+    st.download_button("Unduh surat rujukan PDF",bytes(d["pdf_surat"]),file_name=f"surat_rujukan_{rid}.pdf",mime="application/pdf")
+else:
+    st.info("PDF surat rujukan belum dibuat oleh petugas UKS.")
 
 c1, c2 = st.columns(2)
 with c1:

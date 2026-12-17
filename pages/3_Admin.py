@@ -3,6 +3,7 @@ import pandas as pd
 from datetime import date
 from db.connection import run_query, get_connection
 from utils import ui
+from utils.email_service import valid_email
 from utils.auth import require_role, hash_password
 
 ui.setup("Panel Admin", "🛠️", roles=["admin"])
@@ -40,8 +41,8 @@ def catat_obat_masuk(obat_id, jumlah, tgl_masuk, tgl_kadaluarsa, admin_id):
         conn.close()
 
 
-tab_stok, tab_masuk, tab_baru, tab_akun, tab_faskes = st.tabs(
-    ["📦 Stok Obat", "➕ Obat Masuk", "💊 Obat Baru", "👥 Kelola Akun", "🏥 Faskes Mitra"]
+tab_stok, tab_masuk, tab_baru, tab_akun, tab_faskes, tab_pic = st.tabs(
+    ["📦 Stok Obat", "➕ Obat Masuk", "💊 Obat Baru", "👥 Kelola Akun", "🏥 Faskes Mitra", "👤 PIC RS Mitra"]
 )
 
 # ---------------------------------------------------------------- STOK
@@ -69,13 +70,61 @@ with tab_stok:
         ui.section("Kondisi stok", "bar pink = di bawah batas minimum")
         with ui.card():
             ui.stock_bars(df)
-        with st.expander("Lihat tabel lengkap"):
-            st.dataframe(
-                df.drop(columns=["id"]).rename(columns={
-                    "nama_obat": "Nama obat", "kategori": "Kategori", "satuan": "Satuan",
-                    "stok": "Stok", "stok_minimum": "Stok minimum", "status": "Status"}),
-                hide_index=True,
-            )
+        ui.section("Daftar stok obat")
+        cari_stok = st.text_input("Cari obat", key="cari_stok")
+        shown = [o for o in obat if cari_stok.lower() in o["nama_obat"].lower()]
+        cols = [3,2,1,1,1,1.3,2.5]
+        for c, label in zip(st.columns(cols), ["Nama obat","Kategori","Satuan","Stok","Minimum","Status","Action"]):
+            c.markdown("**" + label + "**")
+        for o in shown:
+            oid = o["id"]
+            a,b,c,d,e,f,g = st.columns(cols)
+            a.write(o["nama_obat"]); b.write(o["kategori"] or "-"); c.write(o["satuan"] or "-")
+            d.write(o["stok"]); e.write(o["stok_minimum"])
+            f.write("Habis" if o["stok"] == 0 else "Menipis" if o["stok"] <= o["stok_minimum"] else "Aman")
+            v, ed = g.columns(2)
+            if v.button("View", key=f"obat_view_{oid}"):
+                st.session_state["obat_action"] = (oid,"view")
+            if ed.button("Edit", key=f"obat_edit_{oid}"):
+                st.session_state["obat_action"] = (oid,"edit")
+        if not shown:
+            st.info("Obat tidak ditemukan.")
+        action = st.session_state.get("obat_action")
+        if action:
+            oid, mode = action
+            rows = run_query("SELECT * FROM obat WHERE id=%s",(oid,))
+            if rows:
+                o = rows[0]
+                with st.container(border=True):
+                    ui.section(("Detail" if mode=="view" else "Edit") + " obat: " + o["nama_obat"])
+                    if mode == "view":
+                        st.write({ "Nama":o["nama_obat"], "Kategori":o["kategori"], "Satuan":o["satuan"],
+                                  "Stok":o["stok"], "Stok minimum":o["stok_minimum"] })
+                        batch = run_query("SELECT tanggal_masuk, jumlah, tanggal_kadaluarsa FROM obat_masuk WHERE obat_id=%s ORDER BY tanggal_masuk DESC",(oid,))
+                        if batch:
+                            st.dataframe(pd.DataFrame(batch),hide_index=True)
+                        else:
+                            st.info("Belum ada riwayat batch.")
+                    else:
+                        with st.form(f"edit_obat_{oid}"):
+                            nama = st.text_input("Nama obat",o["nama_obat"],max_chars=120)
+                            kategori = st.text_input("Kategori",o["kategori"] or "",max_chars=80)
+                            satuan = st.text_input("Satuan",o["satuan"] or "",max_chars=30)
+                            minimum = st.number_input("Stok minimum",min_value=0,value=int(o["stok_minimum"]))
+                            st.caption("Jumlah stok diperbarui melalui Obat Masuk dan Pelayanan agar tercatat.")
+                            if st.form_submit_button("Simpan perubahan",type="primary"):
+                                if not nama.strip() or not satuan.strip():
+                                    st.error("Nama dan satuan wajib diisi.")
+                                elif run_query("SELECT id FROM obat WHERE nama_obat=%s AND id<>%s",(nama.strip(),oid)):
+                                    st.error("Nama obat sudah digunakan.")
+                                else:
+                                    run_query("UPDATE obat SET nama_obat=%s,kategori=%s,satuan=%s,stok_minimum=%s WHERE id=%s",
+                                              (nama.strip(),kategori.strip(),satuan.strip(),int(minimum),oid),fetch=False)
+                                    st.session_state.pop("obat_action",None)
+                                    selesai("Data obat diperbarui.")
+                    if st.button("Tutup detail",key="tutup_obat"):
+                        st.session_state.pop("obat_action",None)
+                        st.rerun()
 
     ui.section("Batch Mendekati / Sudah Kadaluarsa")
     kadaluarsa = run_query(
@@ -209,7 +258,10 @@ with tab_akun:
            FROM users u LEFT JOIN faskes_mitra f ON f.id = u.faskes_id
            WHERE u.role <> 'mahasiswa' ORDER BY u.role, u.nama"""
     )
-    st.dataframe(pd.DataFrame(akun).drop(columns=["id"]), hide_index=True)
+    if akun:
+        st.dataframe(pd.DataFrame(akun).drop(columns=["id"]), hide_index=True)
+    else:
+        st.info("Belum ada akun staf.")
 
     jml_mhs = run_query("SELECT COUNT(*) AS n FROM users WHERE role = 'mahasiswa'")[0]["n"]
     st.caption(f"Jumlah mahasiswa terdaftar: {jml_mhs}")
@@ -238,3 +290,54 @@ with tab_faskes:
     ui.section("Daftar Faskes")
     data_f = run_query("SELECT nama, jenis, alamat, kontak FROM faskes_mitra ORDER BY nama")
     st.dataframe(pd.DataFrame(data_f), hide_index=True)
+
+# ---------------------------------------------------------- PIC MITRA
+with tab_pic:
+    ui.section("PIC RS Mitra", "Kelola PIC rumah sakit dan puskesmas tujuan rujukan.")
+    mitra = run_query("SELECT * FROM faskes_mitra ORDER BY nama")
+    if not mitra:
+        st.info("Tambahkan fasilitas kesehatan di tab Faskes Mitra terlebih dahulu.")
+    else:
+        widths = [2.5,2,2.5,1.5,2.5]
+        for col,label in zip(st.columns(widths),["Faskes","Nama PIC","Email rujukan","Verifikasi","Action"]):
+            col.markdown("**"+label+"**")
+        for f in mitra:
+            fid = f["id"]
+            a,b,c,d,e = st.columns(widths)
+            a.write(f["nama"]); b.write(f["nama_pic"] or "-"); c.write(f["email_rujukan"] or "-")
+            d.write("Terverifikasi" if f["email_terverifikasi"] else "Belum")
+            v,ed = e.columns(2)
+            if v.button("View",key=f"pic_view_{fid}"):
+                st.session_state["pic_action"] = (fid,"view")
+            if ed.button("Edit" if f["nama_pic"] else "Tambah",key=f"pic_edit_{fid}"):
+                st.session_state["pic_action"] = (fid,"edit")
+        selection = st.session_state.get("pic_action")
+        if selection:
+            fid, mode = selection
+            matches = [f for f in mitra if f["id"]==fid]
+            if matches:
+                f = matches[0]
+                with st.container(border=True):
+                    ui.section(f["nama"])
+                    if mode=="view":
+                        for label,k in [("Jenis","jenis"),("Alamat","alamat"),("Nama PIC","nama_pic"),("Jabatan","jabatan_pic"),("Telepon","telepon_pic"),("Email rujukan","email_rujukan")]:
+                            st.write(label+": "+(f[k] or "-"))
+                    else:
+                        with st.form(f"pic_form_{fid}"):
+                            nama = st.text_input("Nama PIC *", f["nama_pic"] or "",max_chars=100)
+                            jabatan = st.text_input("Jabatan", f["jabatan_pic"] or "",max_chars=100)
+                            tel = st.text_input("Nomor kontak", f["telepon_pic"] or "",max_chars=50)
+                            email = st.text_input("Email resmi penerima rujukan *", f["email_rujukan"] or "",max_chars=254)
+                            verified = st.checkbox("Saya telah memverifikasi alamat email resmi ini",value=False)
+                            if st.form_submit_button("Simpan PIC",type="primary"):
+                                if not nama.strip() or not valid_email(email.strip()):
+                                    st.error("Nama PIC dan email valid wajib diisi.")
+                                else:
+                                    run_query("""UPDATE faskes_mitra SET nama_pic=%s,jabatan_pic=%s,telepon_pic=%s,
+                                              email_rujukan=%s,email_terverifikasi=%s WHERE id=%s""",
+                                              (nama.strip(),jabatan.strip(),tel.strip(),email.strip(),verified,fid),fetch=False)
+                                    st.session_state.pop("pic_action",None)
+                                    selesai("Data PIC berhasil disimpan.")
+                    if st.button("Tutup PIC"):
+                        st.session_state.pop("pic_action",None)
+                        st.rerun()

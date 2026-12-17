@@ -5,7 +5,30 @@ from datetime import date
 
 from db.connection import run_query
 from utils.auth import login, hash_password
-from utils import ui
+from utils import ui, demo
+
+# ============================================================
+# LOADING STYLE
+# ============================================================
+st.markdown("""
+<style>
+/* Mempercantik spinner bawaan Streamlit */
+.stSpinner > div {
+    border-top-color: #7C9FE8 !important;
+}
+
+.stSpinner p {
+    color: #6484A1 !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+}
+
+/* Warna teks loading */
+.stSpinner {
+    padding: 12px 0;
+}
+</style>
+""", unsafe_allow_html=True)
 
 if "role" not in st.session_state:
     st.session_state["role"] = None
@@ -14,9 +37,88 @@ masuk = bool(st.session_state["role"])
 ui.setup("Beranda" if masuk else "Masuk", "🏥", sidebar=masuk)
 
 
+def loading_uks(pesan="Menyiapkan layanan kesehatan kampus..."):
+    st.markdown(f"""
+    <style>
+    .uks-loading {{
+        position: fixed;
+        inset: 0;
+        z-index: 999999;
+        background: rgba(245, 249, 255, 0.97);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-family: var(--uks-font);
+    }}
+
+    .uks-loader-icon {{
+        width: 85px;
+        height: 85px;
+        border-radius: 25px;
+        background: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #6598D4;
+        font-size: 42px;
+        box-shadow: 0 8px 30px rgba(101,152,212,.15);
+        animation: pulse 1.5s infinite;
+    }}
+
+    .uks-loading h2 {{
+        color: #426B96;
+        font-size: 23px;
+        margin-top: 25px;
+    }}
+
+    .uks-loading p {{
+        color: #829BB5;
+        font-size: 14px;
+        margin-top: 5px;
+    }}
+
+    .uks-dots {{
+        display: flex;
+        gap: 7px;
+        margin-top: 22px;
+    }}
+
+    .uks-dots span {{
+        width: 9px;
+        height: 9px;
+        background: #82AEE0;
+        border-radius: 50%;
+        animation: bounce 1s infinite alternate;
+    }}
+
+    .uks-dots span:nth-child(2) {{ animation-delay: .2s; }}
+    .uks-dots span:nth-child(3) {{ animation-delay: .4s; }}
+
+    @keyframes pulse {{
+        0%, 100% {{ transform: scale(1); }}
+        50% {{ transform: scale(1.08); }}
+    }}
+
+    @keyframes bounce {{
+        to {{ transform: translateY(-8px); opacity: .45; }}
+    }}
+    </style>
+
+    <div class="uks-loading">
+        <div class="uks-loader-icon">✚</div>
+        <h2>UKS Kampus</h2>
+        <p>{pesan}</p>
+        <div class="uks-dots">
+            <span></span><span></span><span></span>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
 # ============================================================ LOGIN
 def halaman_login():
     kiri, kanan = st.columns([1.15, 1], gap="large")
+
     with kiri:
         ui.html_block(f'''
         <div class="hero">
@@ -30,27 +132,47 @@ def halaman_login():
             <div class="row">{ui.tile("local_hospital", "blue")}<div class="tx"><b>Rujukan tercatat sampai selesai</b><small>Puskesmas dan RS mitra ikut memantau</small></div></div>
           </div>
         </div>''')
+
     with kanan:
+        # CARD LOGIN DAN REGISTRASI
         with ui.card():
-            st.markdown('<div class="login-h">Selamat datang 👋</div>'
-                        '<div class="login-s">Masuk untuk lanjut, atau daftar kalau kamu mahasiswa baru.</div>',
-                        unsafe_allow_html=True)
+            st.markdown(
+                '<div class="login-h">Selamat datang 👋</div>'
+                '<div class="login-s">Masuk untuk lanjut, atau daftar kalau kamu mahasiswa baru.</div>',
+                unsafe_allow_html=True
+            )
+
             tab_login, tab_daftar = st.tabs(["Masuk", "Daftar (mahasiswa)"])
+
+            
             with tab_login:
                 email = st.text_input("Email", key="login_email")
                 password = st.text_input("Password", type="password", key="login_pw")
+
                 if st.button("Masuk", type="primary", key="btn_masuk"):
-                    user = login(email, password)
-                    if user:
-                        st.session_state["user_id"] = user["id"]
-                        st.session_state["nama"] = user["nama"]
-                        st.session_state["role"] = user["role"]
-                        st.session_state["faskes_id"] = user["faskes_id"]
-                        st.rerun()
+                    if not email or not password:
+                        st.warning("Email dan password wajib diisi.")
                     else:
-                        st.error("Email atau password salah.")
+                        with st.spinner("Memeriksa akun dan menyiapkan layanan UKS..."):
+                            user = login(email, password)
+
+                        if user:
+                            cfg = demo.demo_config(st.secrets)
+                            if user["nama"] == demo.DEMO_NAME and user["role"] == "admin" and not demo.is_demo_user(user, cfg):
+                                st.error("Akun demo dosen belum diaktifkan atau konfigurasi berubah. Hubungi admin.")
+                            else:
+                                demo.start_session(st.session_state, user, cfg)
+                                with st.spinner("Menyiapkan dashboard UKS..."):
+                                    st.rerun()
+                        else:
+                            st.error("Email atau password salah.")
+
             with tab_daftar:
                 form_daftar()
+
+        ui.demo_card()
+
+        ui.user_guide()
 
 
 def form_daftar():
@@ -225,10 +347,12 @@ def beranda_mitra():
 if not masuk:
     halaman_login()
 else:
-    role = st.session_state["role"]
-    if role in ("petugas", "admin"):
-        beranda_staf(role)
-    elif role == "mahasiswa":
-        beranda_mahasiswa()
-    else:
-        beranda_mitra()
+    with st.spinner("Menyiapkan layanan kesehatan kampus..."):
+        role = st.session_state["role"]
+
+        if role in ("petugas", "admin"):
+            beranda_staf(role)
+        elif role == "mahasiswa":
+            beranda_mahasiswa()
+        else:
+            beranda_mitra()

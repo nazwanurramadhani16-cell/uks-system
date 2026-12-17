@@ -1,5 +1,7 @@
-streamlit
+streamlit>=1.45,<2
 mysql-connector-python
 pandas
 plotly
 bcrypt
+reportlab>=4.0
+PyMuPDF>=1.24

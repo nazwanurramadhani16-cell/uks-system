@@ -1,3 +1,4 @@
+from datetime import date
 import random
 import string
 import streamlit as st
@@ -9,6 +10,17 @@ ui.setup("Form Keluhan", "🧑‍🎓", roles=["mahasiswa"], narrow=True)
 require_role("mahasiswa")
 
 ui.header("Form keluhan", "Isi keluhanmu sebelum datang ke UKS, lalu tunjukkan kodenya ke petugas.")
+
+with st.expander("Lengkapi identitas untuk surat rujukan"):
+    profil = run_query("SELECT tanggal_lahir,jenis_kelamin FROM mahasiswa WHERE user_id=%s",(st.session_state["user_id"],))[0]
+    options = ["Belum diisi","Laki-laki","Perempuan","Tidak ingin menyebutkan"]
+    with st.form("profil_rujukan"):
+        tgl = st.date_input("Tanggal lahir (opsional)",value=profil["tanggal_lahir"],min_value=date(1900,1,1),max_value=date.today())
+        jk = st.selectbox("Jenis kelamin (opsional)",options,index=options.index(profil["jenis_kelamin"]) if profil["jenis_kelamin"] in options else 0)
+        if st.form_submit_button("Simpan identitas"):
+            run_query("UPDATE mahasiswa SET tanggal_lahir=%s,jenis_kelamin=%s WHERE user_id=%s",
+                      (tgl,None if jk=="Belum diisi" else jk,st.session_state["user_id"]),fetch=False)
+            st.success("Identitas diperbarui.")
 
 GEJALA = ["Demam", "Batuk", "Pilek", "Sakit kepala", "Mual", "Muntah",
           "Diare", "Nyeri perut", "Pusing", "Lemas", "Ruam kulit", "Luka"]
@@ -26,26 +38,40 @@ if kirim:
     if not keluhan_utama.strip():
         st.error("Keluhan utama wajib diisi.")
     else:
-        kode = "UKS-" + "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
-        run_query(
-            """INSERT INTO keluhan
-               (kode, mahasiswa_id, keluhan_utama, lama_keluhan, tingkat_nyeri, gejala_lain, riwayat_alergi)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-            (kode, st.session_state["user_id"], keluhan_utama.strip(), lama, nyeri,
-             ", ".join(gejala), alergi.strip() or "Tidak ada"),
-            fetch=False,
+        kode = "UKS-" + "".join(
+            random.choices(string.ascii_uppercase + string.digits, k=6)
         )
+
+        with ui.loading("Mengirim keluhan kesehatanmu..."):
+            run_query(
+                """INSERT INTO keluhan
+                   (kode, mahasiswa_id, keluhan_utama, lama_keluhan,
+                    tingkat_nyeri, gejala_lain, riwayat_alergi)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (
+                    kode,
+                    st.session_state["user_id"],
+                    keluhan_utama.strip(),
+                    lama,
+                    nyeri,
+                    ", ".join(gejala),
+                    alergi.strip() or "Tidak ada",
+                ),
+                fetch=False,
+            )
+
         st.session_state["kode_terakhir"] = kode
         st.rerun()
 
 # ---------- Rangkuman keluhan terakhir ----------
 if "kode_terakhir" in st.session_state:
-    k = run_query(
-        """SELECT k.*, m.nim FROM keluhan k
-           JOIN mahasiswa m ON m.user_id = k.mahasiswa_id
-           WHERE k.kode = %s""",
-        (st.session_state["kode_terakhir"],),
-    )[0]
+    with ui.loading("Menyiapkan rangkuman keluhan..."):
+        k = run_query(
+            """SELECT k.*, m.nim FROM keluhan k
+               JOIN mahasiswa m ON m.user_id = k.mahasiswa_id
+               WHERE k.kode = %s AND k.mahasiswa_id=%s""",
+            (st.session_state["kode_terakhir"],st.session_state["user_id"]),
+        )[0]
 
     ringkasan = (
         f"RANGKUMAN KELUHAN\n"
@@ -68,10 +94,11 @@ if "kode_terakhir" in st.session_state:
 # ---------- Riwayat ----------
 ui.section("Riwayat keluhanku")
 riwayat = run_query(
-    """SELECT kode, tanggal, keluhan_utama, status FROM keluhan
-       WHERE mahasiswa_id = %s ORDER BY tanggal DESC""",
-    (st.session_state["user_id"],),
-)
+        """SELECT kode, tanggal, keluhan_utama, status FROM keluhan
+           WHERE mahasiswa_id = %s ORDER BY tanggal DESC""",
+        (st.session_state["user_id"],),
+    )
+
 if riwayat:
     ui.rows([("sick", ui.STATUS_TONE.get(r["status"], "teal"), r["keluhan_utama"],
               f"{r['kode']} · {r['tanggal']:%d-%m-%Y %H:%M}", r["status"],

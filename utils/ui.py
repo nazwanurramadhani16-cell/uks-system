@@ -5,9 +5,11 @@ import html
 import re
 from datetime import date
 from pathlib import Path
+from contextlib import contextmanager
 
 import pandas as pd
 import streamlit as st
+from utils import theme, demo
 
 # ------------------------------------------------------------------ PALET
 INK, MUTED, LINE = "#262B3D", "#5D6B6B", "#E6E8F5"
@@ -145,8 +147,24 @@ hr{border-color:var(--line)!important;margin:1.4rem 0!important}
 .hero p{color:#F3EFFF;font-size:1.02rem;max-width:38ch;margin:0}
 .feat{display:flex;flex-direction:column;gap:.7rem}.feat .row{background:rgba(255,255,255,.92);color:var(--ink)}
 .login-h{font-size:1.6rem;font-weight:800;margin:.2rem 0 .2rem}.login-s{color:var(--muted);margin-bottom:1rem;font-size:.92rem}
+@media (max-width:900px),(max-height:720px){.demo{position:static;width:auto;margin:0 0 1rem}}
 @media (max-width:900px){.block-container{padding:1.2rem 1rem 3rem}.hero{min-height:auto}.hero h1{font-size:2.1rem}}
 @media (prefers-reduced-motion:no-preference){.hero{animation:rise .6s ease both}@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}}
+/* loading */
+.stSpinner {
+    padding: 12px 0;
+}
+
+.stSpinner > div {
+    border-top-color: #7C66D6 !important;
+}
+
+.stSpinner p {
+    color: #5E48B8 !important;
+    font-family: var(--f);
+    font-size: .9rem;
+    font-weight: 700;
+}
 """
 
 
@@ -218,6 +236,104 @@ def brand_html():
             f'<div class="brandcap">Layanan Kesehatan Kampus</div>')
 
 
+
+def demo_card():
+    """Card akun dosen penilai yang bisa dibuka dan ditutup."""
+
+    if st.session_state.get("role"):
+        return
+
+    cfg = demo.demo_config(st.secrets)
+    if not cfg or cfg.get("show_credentials", True) is not True:
+        return
+    user = str(cfg["username"])
+    pw = str(cfg["password"])
+    title = str(cfg.get("title", "Akun dosen penilai"))
+
+    st.markdown("""
+    <style>
+    .st-key-demo_panel [data-testid="stExpander"] {
+        background: #ffffff;
+        border: 1px solid #e8e2fb;
+        border-radius: 20px;
+        box-shadow: 0 10px 28px rgba(124, 102, 214, 0.10);
+        overflow: hidden;
+    }
+    .st-key-demo_panel [data-testid="stExpander"] summary {
+        padding: 18px 22px;
+        font-weight: 750;
+        color: #292d40;
+        font-size: 16px;
+    }
+    .st-key-demo_panel [data-testid="stExpander"] summary:hover {
+        color: #795bd6;
+    }
+    .st-key-demo_panel [data-testid="stExpander"] 
+    [data-testid="stExpanderDetails"] {
+        padding: 0 22px 20px;
+        border-top: 1px solid #f0ecfa;
+    }
+    .demo-intro {
+        background: linear-gradient(120deg, #f5f1ff, #faf8ff);
+        border-radius: 14px;
+        padding: 13px 15px;
+        margin: 5px 0 16px;
+        color: #62627a;
+        font-size: 13px;
+        line-height: 1.5;
+    }
+    .demo-label {
+        color: #34364b;
+        font-weight: 750;
+        font-size: 13px;
+        margin: 12px 0 6px;
+    }
+    .st-key-demo_panel code {
+        border-radius: 10px;
+        background: #f4f2fc;
+        color: #654bc1;
+        font-weight: 700;
+        padding: 10px 13px;
+        font-size: 14px;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+    with st.container(key="demo_panel"):
+        with st.expander(f"🔑  {esc(title)}", expanded=False):
+            st.markdown(
+                '<div class="demo-intro">'
+                '<b>Informasi akun demo</b><br>'
+                'Gunakan akun berikut untuk masuk sebagai dosen penilai '
+                'dan memilih POV Mahasiswa, Petugas, Admin, atau Mitra setelah login.'
+                '</div>',
+                unsafe_allow_html=True
+            )
+
+            st.markdown(
+                '<div class="demo-label">👤 Username</div>',
+                unsafe_allow_html=True
+            )
+            st.code(user, language=None)
+
+            st.markdown(
+                '<div class="demo-label">🔒 Password</div>',
+                unsafe_allow_html=True
+            )
+            st.code(pw, language=None)
+
+            st.caption(
+                "Salin username dan password untuk masuk ke aplikasi."
+            )
+
+
+# ------------------------------------------------------------------ LOADING
+@contextmanager
+def loading(pesan="Menyiapkan layanan kesehatan kampus..."):
+    """Loading bersama untuk seluruh halaman UKS."""
+    with st.spinner(f"💙 {pesan}"):
+        yield
+
 # ------------------------------------------------------------------ SETUP
 def setup(title, icon, roles=None, sidebar=True, narrow=False):
     fav = _favicon()
@@ -228,6 +344,7 @@ def setup(title, icon, roles=None, sidebar=True, narrow=False):
     css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
     css = re.sub(r"\s*\n\s*", "", css)
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    theme.apply()
     if not sidebar:
         st.markdown('<span class="nosb-flag"></span>', unsafe_allow_html=True)
         st.markdown("<style>.stApp:has(.nosb-flag) [data-testid='stSidebar'],.stApp:has(.nosb-flag) "
@@ -245,6 +362,9 @@ def setup(title, icon, roles=None, sidebar=True, narrow=False):
                 "box-shadow:0 12px 28px rgba(38,43,61,.2)}</style>", unsafe_allow_html=True)
     if narrow:
         st.markdown("<style>.block-container{max-width:900px!important}</style>", unsafe_allow_html=True)
+    if st.session_state.get("_demo_identity") and not demo.is_demo_session(st.session_state, demo.demo_config(st.secrets)):
+        st.session_state.clear()
+        st.switch_page("app.py")
     if sidebar:
         _sidebar()
     role = st.session_state.get("role")
@@ -279,6 +399,23 @@ def _sidebar():
     with st.sidebar:
         html_block(brand_html())
         if role:
+            cfg = demo.demo_config(st.secrets)
+            if demo.is_demo_session(st.session_state, cfg):
+                st.markdown("**Mode Dosen Penilai**")
+                st.caption("Demo • data dummy")
+                target = st.selectbox("Lihat sebagai", list(demo.DEMO_ROLES),
+                                      index=demo.DEMO_ROLES.index(role),
+                                      format_func=lambda value: ROLE_LABEL.get(value, value),
+                                      key="demo_target_role")
+                if st.button("Buka POV", key="btn_demo_switch", type="primary", use_container_width=True):
+                    from db.connection import run_query
+                    try:
+                        demo.switch_role(st.session_state, cfg, target, run_query)
+                    except ValueError as exc:
+                        st.warning(str(exc))
+                    else:
+                        st.switch_page("app.py")
+                st.divider()
             for path, label, ic in menu:
                 st.page_link(path, label=label, icon=f":material/{ic}:")
             html_block(f'<div class="me"><div class="av">{esc(initials(nama))}</div>'
@@ -398,7 +535,7 @@ def plot(fig, h=300, legend=False):
     fig.update_layout(
         template="none", height=h, margin=dict(l=4, r=4, t=10, b=4),
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", colorway=COLORWAY,
-        font=dict(family="Plus Jakarta Sans, system-ui, sans-serif", color=INK, size=12),
+        font=theme.PLOTLY_FONT,
         showlegend=legend, legend=dict(orientation="h", y=-0.18, title=None),
         hoverlabel=dict(bgcolor="#fff", bordercolor=LINE, font_color=INK),
     )
@@ -411,3 +548,147 @@ def plot(fig, h=300, legend=False):
     st.session_state["_pk"] = st.session_state.get("_pk", 0) + 1
     st.plotly_chart(fig, theme=None, key=f"plot_{st.session_state['_pk']}",
                     config={"displayModeBar": False})
+
+
+
+def user_guide():
+    """Card panduan pengguna dengan pilihan role."""
+
+    panduan = {
+        "Mahasiswa": {
+            "judul": "Panduan Mahasiswa",
+            "deskripsi": "Gunakan aplikasi untuk menyampaikan keluhan kesehatan sebelum datang ke UKS.",
+            "langkah": [
+                "Login menggunakan akun mahasiswa. Jika belum punya akun, pilih tab Daftar.",
+                "Buka menu Pengajuan Keluhan.",
+                "Isi keluhan kesehatan, gejala, dan informasi pendukung lainnya.",
+                "Kirim pengajuan dan simpan kode keluhan.",
+                "Datang ke UKS dan tunjukkan kode keluhan kepada petugas.",
+                "Pantau riwayat dan status penanganan keluhan melalui aplikasi."
+            ]
+        },
+        "Admin UKS": {
+            "judul": "Panduan Admin UKS",
+            "deskripsi": "Admin bertugas mengelola data dan memastikan operasional sistem berjalan dengan baik.",
+            "langkah": [
+                "Login menggunakan akun Admin UKS.",
+                "Buka Dashboard untuk melihat ringkasan aktivitas UKS.",
+                "Kelola data pengguna sesuai kebutuhan.",
+                "Kelola data obat dan informasi persediaan.",
+                "Catat atau perbarui informasi stok obat masuk.",
+                "Pantau laporan dan aktivitas pelayanan UKS."
+            ]
+        },
+        "Petugas UKS": {
+            "judul": "Panduan Petugas UKS",
+            "deskripsi": "Petugas menggunakan aplikasi untuk menangani keluhan mahasiswa dan mencatat pelayanan.",
+            "langkah": [
+                "Login menggunakan akun Petugas UKS.",
+                "Buka menu daftar pengajuan keluhan mahasiswa.",
+                "Pilih pengajuan untuk melihat informasi keluhan.",
+                "Lakukan pemeriksaan dan catat hasil penanganan.",
+                "Catat obat atau perlengkapan yang digunakan.",
+                "Jika diperlukan, buat catatan rujukan ke fasilitas kesehatan mitra.",
+                "Perbarui status penanganan setelah pelayanan selesai."
+            ]
+        },
+        "Mitra Kesehatan": {
+            "judul": "Panduan Mitra Kesehatan",
+            "deskripsi": "Mitra kesehatan dapat memantau informasi rujukan yang ditujukan kepada fasilitasnya.",
+            "langkah": [
+                "Login menggunakan akun Mitra Kesehatan.",
+                "Buka menu data rujukan yang tersedia.",
+                "Pilih data rujukan untuk melihat informasi mahasiswa.",
+                "Tinjau informasi rujukan dari petugas UKS.",
+                "Berikan tindak lanjut sesuai prosedur fasilitas kesehatan.",
+                "Perbarui status rujukan jika fitur tersebut tersedia."
+            ]
+        }
+    }
+
+    st.markdown("""
+    <style>
+    .st-key-guide_panel [data-testid="stExpander"] {
+        background: #ffffff;
+        border: 1px solid #e8e2fb;
+        border-radius: 20px;
+        box-shadow: 0 10px 28px rgba(124, 102, 214, 0.10);
+        overflow: hidden;
+    }
+    .st-key-guide_panel [data-testid="stExpander"] summary {
+        padding: 18px 22px;
+        font-weight: 750;
+        color: #292d40;
+        font-size: 16px;
+    }
+    .st-key-guide_panel [data-testid="stExpander"] summary:hover {
+        color: #795bd6;
+    }
+    .guide-intro {
+        background: linear-gradient(120deg, #f5f1ff, #faf8ff);
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin: 8px 0 16px;
+        color: #62627a;
+        font-size: 13px;
+        line-height: 1.6;
+    }
+    .guide-heading {
+        color: #34364b;
+        font-size: 15px;
+        font-weight: 800;
+        margin: 16px 0 8px;
+    }
+    .guide-step {
+        background: #faf9ff;
+        border: 1px solid #f0ecfa;
+        border-radius: 12px;
+        padding: 11px 13px;
+        margin: 7px 0;
+        color: #48475b;
+        font-size: 13px;
+        line-height: 1.5;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+    with st.container(key="guide_panel"):
+        with st.expander("📖 Panduan Pengguna", expanded=False):
+
+            st.markdown(
+                '<div class="guide-intro">'
+                '<b>Selamat datang di UKS Kampus!</b><br>'
+                'Pilih jenis akun untuk melihat panduan penggunaan '
+                'fitur aplikasi sesuai peran masing-masing.'
+                '</div>',
+                unsafe_allow_html=True
+            )
+
+            role = st.selectbox(
+                "Pilih jenis pengguna",
+                list(panduan.keys()),
+                key="guide_role"
+            )
+
+            info = panduan[role]
+
+            st.markdown(
+                f'<div class="guide-heading">{esc(info["judul"])}</div>',
+                unsafe_allow_html=True
+            )
+
+            st.write(info["deskripsi"])
+
+            st.markdown(
+                '<div class="guide-heading">Langkah penggunaan</div>',
+                unsafe_allow_html=True
+            )
+
+            for i, langkah in enumerate(info["langkah"], start=1):
+                st.markdown(
+                    f'<div class="guide-step">'
+                    f'<b style="color:#795bd6;">{i}.</b> '
+                    f'{esc(langkah)}'
+                    f'</div>',
+                    unsafe_allow_html=True
+                )
